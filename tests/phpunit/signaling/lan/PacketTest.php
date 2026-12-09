@@ -286,6 +286,11 @@ final class PacketTest extends TestCase{
 		PacketSerializer::decode(DiscoveryCipher::seal(PacketSerializer::encodePlaintext(new RequestPacket(self::SENDER_ID), 2)));
 	}
 
+	public function testVersionThatReadsBackNegativeIsRejected() : void{
+		$this->expectException(DiscoveryException::class);
+		PacketSerializer::decode(DiscoveryCipher::seal(PacketSerializer::encodePlaintext(new RequestPacket(self::SENDER_ID), -1)));
+	}
+
 	/** Padding is always added, even when the plaintext is already block aligned. */
 	public function testBlockAlignedPlaintextStillGetsAWholePaddingBlock() : void{
 		$aligned = str_repeat("\x00", 32);

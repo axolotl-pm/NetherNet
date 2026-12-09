@@ -22,7 +22,7 @@ use function strlen;
 
 final class PacketSerializer{
 
-	private const HEADER_SIZE = 18;
+	private const LENGTH_SIZE = 2;
 
 	public const RELIABLE_VERSION = 1;
 
@@ -34,9 +34,7 @@ final class PacketSerializer{
 
 	public static function encodePlaintext(Packet $packet, int $version) : string{
 		$body = new ByteBufferWriter();
-		LE::writeUnsignedShort($body, $packet->getType()->value);
-		LE::writeUnsignedLong($body, $packet->senderId);
-		LE::writeUnsignedLong($body, $version);
+		(new PacketHeader($packet->getType(), $packet->senderId, $version))->write($body);
 		$packet->encodeBody($body);
 
 		$payload = new ByteBufferWriter();
@@ -53,17 +51,17 @@ final class PacketSerializer{
 		$in = new ByteBufferReader(DiscoveryCipher::open($frame));
 
 		try{
-			[$type, $senderId, $version] = self::readHeader($in);
-			if($type->isReliable() && $version !== self::RELIABLE_VERSION){
-				throw new DiscoveryException("Reliable packet has protocol version $version");
+			$header = self::readHeader($in);
+			if($header->type->isReliable() && $header->version !== self::RELIABLE_VERSION){
+				throw new DiscoveryException("Reliable packet has protocol version $header->version");
 			}
 
-			$packet = match($type){
-				PacketType::REQUEST => new RequestPacket($senderId),
-				PacketType::RESPONSE => ResponsePacket::decodeBody($senderId, $in),
-				PacketType::MESSAGE => MessagePacket::decodeBody($senderId, $in),
-				PacketType::RELIABLE => ReliablePacket::decodeBody($senderId, $in),
-				PacketType::ACKNOWLEDGEMENT => AcknowledgementPacket::decodeBody($senderId, $in)
+			$packet = match($header->type){
+				PacketType::REQUEST => new RequestPacket($header->senderId),
+				PacketType::RESPONSE => ResponsePacket::decodeBody($header->senderId, $in),
+				PacketType::MESSAGE => MessagePacket::decodeBody($header->senderId, $in),
+				PacketType::RELIABLE => ReliablePacket::decodeBody($header->senderId, $in),
+				PacketType::ACKNOWLEDGEMENT => AcknowledgementPacket::decodeBody($header->senderId, $in)
 			};
 
 			if($in->getUnreadLength() !== 0){
@@ -80,37 +78,27 @@ final class PacketSerializer{
 	 * @throws DataDecodeException
 	 * @throws DiscoveryException
 	 */
-	public static function decodeWrappedMessage(ByteBufferReader $in) : MessagePacket{
-		[$type, $senderId, $version] = self::readHeader($in);
-		if($type !== PacketType::MESSAGE || $version !== self::RELIABLE_VERSION){
-			throw new DiscoveryException("Invalid wrapped message of type $type->name and protocol version $version");
+	public static function readHeader(ByteBufferReader $in) : PacketHeader{
+		$available = $in->getUnreadLength();
+		if($available < self::LENGTH_SIZE + PacketHeader::SIZE){
+			throw new DiscoveryException("Datagram of $available bytes is too short to hold a header");
 		}
 
-		return MessagePacket::decodeBody($senderId, $in);
+		//only framing: the datagram already ends where the packet does
+		$declaredLength = LE::readUnsignedShort($in);
+		$header = PacketHeader::read($in);
+		self::assertSupportedVersion($header->version);
+
+		return $header;
 	}
 
 	/**
-	 * @return array{PacketType, int, int}
-	 *
-	 * @throws DataDecodeException
 	 * @throws DiscoveryException
 	 */
-	private static function readHeader(ByteBufferReader $in) : array{
-		if($in->getUnreadLength() < self::HEADER_SIZE + 2){
-			throw new DiscoveryException("Datagram is too short to hold a header");
-		}
-
-		LE::readUnsignedShort($in);
-
-		$rawType = LE::readUnsignedShort($in);
-		$senderId = LE::readUnsignedLong($in);
-		$version = LE::readUnsignedLong($in);
-
-		$type = PacketType::tryFrom($rawType) ?? throw new DiscoveryException("Unknown packet type $rawType");
+	private static function assertSupportedVersion(int $version) : void{
+		//a version of 2^63 or more reads back negative
 		if($version < 0 || $version > self::RELIABLE_VERSION){
 			throw new DiscoveryException("Unsupported protocol version $version");
 		}
-
-		return [$type, $senderId, $version];
 	}
 }

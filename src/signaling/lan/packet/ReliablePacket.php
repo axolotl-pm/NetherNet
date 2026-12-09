@@ -56,7 +56,7 @@ final class ReliablePacket extends Packet{
 			throw new DiscoveryException("Reliable packet has an invalid sequence");
 		}
 
-		$message = PacketSerializer::decodeWrappedMessage($in);
+		$message = self::decodeWrappedMessage($in);
 		if($message->senderId !== $senderId || $message->recipientId !== $recipientId){
 			throw new DiscoveryException("Wrapped message is addressed differently from the reliable packet");
 		}
@@ -69,5 +69,18 @@ final class ReliablePacket extends Packet{
 		LE::writeUnsignedLong($out, $this->nonce);
 		LE::writeUnsignedLong($out, $this->sequence);
 		$out->writeByteArray(PacketSerializer::encodePlaintext($this->message, PacketSerializer::RELIABLE_VERSION));
+	}
+
+	/**
+	 * @throws DataDecodeException
+	 * @throws DiscoveryException
+	 */
+	private static function decodeWrappedMessage(ByteBufferReader $in) : MessagePacket{
+		$header = PacketSerializer::readHeader($in);
+		if($header->type !== PacketType::MESSAGE || $header->version !== PacketSerializer::RELIABLE_VERSION){
+			throw new DiscoveryException("Invalid wrapped message of type {$header->type->name} and protocol version $header->version");
+		}
+
+		return MessagePacket::decodeBody($header->senderId, $in);
 	}
 }
