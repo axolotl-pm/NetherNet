@@ -40,6 +40,7 @@ use pocketmine\nethernet\utils\InternetAddress;
 use pocketmine\nethernet\utils\SocketException;
 use function count;
 use function sprintf;
+use const INF;
 
 /**
  * Answers LAN discovery requests and exchanges offers, answers and trickled candidates with peers over UDP.
@@ -239,22 +240,40 @@ final class LanSignaling implements Signaling{
 		}
 
 		$key = $packet->senderId . "/" . $packet->nonce;
-		$window = $this->reliableWindows[$key] ?? null;
-		if($window === null){
-			if(count($this->reliableWindows) >= self::MAX_RELIABLE_WINDOWS){
-				return;
-			}
-			$window = $this->reliableWindows[$key] = new ReliableReceiveWindow($now);
-		}
-		if(!$window->covers($packet->sequence)){
+		$window = $this->reliableWindows[$key] ?? new ReliableReceiveWindow($now);
+		$result = $window->receive($packet->sequence, $now);
+		if($result === ReliableReceiveResult::OUT_OF_RANGE){
 			return;
 		}
+		if(!isset($this->reliableWindows[$key])){
+			$this->storeReliableWindow($key, $window);
+		}
 
-		$firstDelivery = $window->receive($packet->sequence, $now);
+		//the sender retransmits until it sees this, so repeats are answered too
 		$this->send(new AcknowledgementPacket($this->networkId, $packet->senderId, $packet->nonce, $packet->sequence), $address);
-		if($firstDelivery){
+		if($result === ReliableReceiveResult::NEW){
 			$this->handleMessage($packet->message, $address);
 		}
+	}
+
+	/**
+	 * Drops the window that has been idle the longest when the table is full, so that new senders are still served.
+	 */
+	private function storeReliableWindow(string $key, ReliableReceiveWindow $window) : void{
+		if(count($this->reliableWindows) >= self::MAX_RELIABLE_WINDOWS){
+			$oldestKey = null;
+			$oldestActivity = INF;
+			foreach($this->reliableWindows as $existingKey => $existing){
+				if($existing->getLastActivity() < $oldestActivity){
+					$oldestKey = $existingKey;
+					$oldestActivity = $existing->getLastActivity();
+				}
+			}
+			if($oldestKey !== null){
+				unset($this->reliableWindows[$oldestKey]);
+			}
+		}
+		$this->reliableWindows[$key] = $window;
 	}
 
 	/**

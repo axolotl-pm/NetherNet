@@ -246,6 +246,32 @@ final class LanSignalingTest extends TestCase{
 		self::assertSame(SignalType::CONNECT_RESPONSE, Signal::parse($answer->data)->type);
 	}
 
+	/** The sender numbers every reliable packet it sends to anyone, so a host sees gaps and only the newest sequences matter. */
+	public function testReliableSequenceBehindTheWindowIsNotAcknowledged() : void{
+		$this->startHost(new FakeNegotiator("answer-sdp"));
+		$ping = new MessagePacket(self::PEER_NETWORK_ID, self::HOST_NETWORK_ID, "CANDIDATEADD 77 candidate:9 1 udp 1 10.0.0.1 5 typ host");
+
+		$this->sendToHost(new ReliablePacket(self::PEER_NETWORK_ID, self::HOST_NETWORK_ID, 5, 1000, $ping));
+		$ack = $this->receive();
+		self::assertInstanceOf(AcknowledgementPacket::class, $ack);
+		self::assertSame(1000, $ack->sequence);
+
+		$this->sendToHost(new ReliablePacket(self::PEER_NETWORK_ID, self::HOST_NETWORK_ID, 5, 1, $ping));
+		self::assertNull($this->receive());
+	}
+
+	public function testNewSendersAreStillServedWhenTheWindowTableIsFull() : void{
+		$this->startHost(new FakeNegotiator("answer-sdp"));
+		$ping = new MessagePacket(self::PEER_NETWORK_ID, self::HOST_NETWORK_ID, "CANDIDATEADD 77 candidate:9 1 udp 1 10.0.0.1 5 typ host");
+
+		for($nonce = 1; $nonce <= 300; ++$nonce){
+			$this->sendToHost(new ReliablePacket(self::PEER_NETWORK_ID, self::HOST_NETWORK_ID, $nonce, 1, $ping));
+			$ack = $this->receive();
+			self::assertInstanceOf(AcknowledgementPacket::class, $ack);
+			self::assertSame($nonce, $ack->nonce);
+		}
+	}
+
 	public function testRepeatedReliableMessageIsAcknowledgedButDeliveredOnce() : void{
 		$negotiator = new FakeNegotiator("answer-sdp");
 		$this->startHost($negotiator);

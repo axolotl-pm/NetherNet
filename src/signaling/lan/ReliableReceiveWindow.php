@@ -31,16 +31,12 @@ final class ReliableReceiveWindow{
 
 	public function getLastActivity() : float{ return $this->lastActivity; }
 
-	public function covers(int $sequence) : bool{
-		return $sequence > $this->highestSequence - self::SIZE;
-	}
+	public function receive(int $sequence, float $now) : ReliableReceiveResult{
+		if(!$this->covers($sequence)){
+			return ReliableReceiveResult::OUT_OF_RANGE;
+		}
 
-	/**
-	 * Returns false if the sequence was already received.
-	 */
-	public function receive(int $sequence, float $now) : bool{
 		$this->lastActivity = $now;
-
 		if($sequence > $this->highestSequence){
 			$this->highestSequence = $sequence;
 			foreach($this->received as $received => $_){
@@ -50,10 +46,14 @@ final class ReliableReceiveWindow{
 			}
 		}
 		if(isset($this->received[$sequence])){
-			return false;
+			return ReliableReceiveResult::DUPLICATE;
 		}
 		$this->received[$sequence] = true;
 
-		return true;
+		return ReliableReceiveResult::NEW;
+	}
+
+	private function covers(int $sequence) : bool{
+		return $sequence > $this->highestSequence - self::SIZE;
 	}
 }
