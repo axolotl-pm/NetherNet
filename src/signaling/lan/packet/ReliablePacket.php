@@ -48,8 +48,12 @@ final class ReliablePacket extends Packet{
 		$recipientId = LE::readUnsignedLong($in);
 		$nonce = LE::readUnsignedLong($in);
 		$sequence = LE::readUnsignedLong($in);
-		if($senderId === 0 || $recipientId === 0 || $nonce === 0 || $sequence === 0){
+		if($senderId === 0 || $recipientId === 0 || $nonce === 0){
 			throw new DiscoveryException("Reliable packet has a zero identifier");
+		}
+		//a counter that starts at 1 never reaches 2^63, where the unsigned value turns negative as an int
+		if($sequence < 1){
+			throw new DiscoveryException("Reliable packet has an invalid sequence");
 		}
 
 		$message = PacketSerializer::decodeWrappedMessage($in);

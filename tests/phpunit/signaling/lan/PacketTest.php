@@ -261,6 +261,16 @@ final class PacketTest extends TestCase{
 		PacketSerializer::decode(PacketSerializer::encode(new ReliablePacket(self::SENDER_ID, 2, 3, 0, new MessagePacket(self::SENDER_ID, 2, "Ping"))));
 	}
 
+	public function testReliablePacketWithNegativeSequenceIsRejected() : void{
+		$this->expectException(DiscoveryException::class);
+		PacketSerializer::decode(PacketSerializer::encode(new ReliablePacket(self::SENDER_ID, 2, 3, -1, new MessagePacket(self::SENDER_ID, 2, "Ping"))));
+	}
+
+	public function testAcknowledgementWithNegativeSequenceIsRejected() : void{
+		$this->expectException(DiscoveryException::class);
+		PacketSerializer::decode(PacketSerializer::encode(new AcknowledgementPacket(self::SENDER_ID, 2, 3, -1)));
+	}
+
 	public function testWrappedMessageFromAnotherSenderIsRejected() : void{
 		$this->expectException(DiscoveryException::class);
 		PacketSerializer::decode(PacketSerializer::encode(new ReliablePacket(self::SENDER_ID, 2, 3, 4, new MessagePacket(99, 2, "Ping"))));
